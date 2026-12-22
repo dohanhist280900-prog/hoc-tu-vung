@@ -1711,8 +1711,8 @@ async function exportPDF(el, filename) {
   toast('Đang tạo PDF…');
   let pdf, pages = [];
   try {
-    if (!window.html2canvas) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js');
-    if (!window.jspdf) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+    if (!window.html2canvas) await loadScript(APP ? 'libs/html2canvas.min.js' : 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js');
+    if (!window.jspdf) await loadScript(APP ? 'libs/jspdf.umd.min.js' : 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
     el.classList.add('pdfmode');
     await document.fonts?.ready;
     const cv = await window.html2canvas(el, {scale: 2, backgroundColor: '#fbf4e2', windowWidth: 900, onclone: plainColors});
@@ -1737,14 +1737,19 @@ async function exportPDF(el, filename) {
 function pdfFallback(blob, pages, filename) {
   let url = ''; try { url = URL.createObjectURL(blob); } catch {}
   modal(`<h2>Lưu bản báo cáo</h2>
-    <p class="muted">Trình xem này không cho tải file trực tiếp. Bạn chọn một trong hai cách:</p>
+    <p class="muted">${APP ? 'File PDF đã làm xong. Em chọn một cách để lưu hoặc gửi cho cô:' : 'Trình xem này không cho tải file trực tiếp. Bạn chọn một trong hai cách:'}</p>
     <ol style="padding-left:1.2em;margin:0 0 12px">
-      <li>${url ? `<a class="btn sm pri" href="${url}" target="_blank" rel="noopener">Mở file PDF trong tab mới</a> rồi bấm nút tải xuống hoặc chia sẻ của trình duyệt.` : 'Mở file PDF chưa làm được trên trình duyệt này.'}</li>
+      ${PDF_SHARE(blob, filename) ? `<li><button class="btn sm pri" id="pdfShare" type="button">📤 Gửi file PDF</button> rồi chọn Zalo, Messenger hoặc “Lưu vào Tệp”.</li>` : ''}
+      ${APP && url ? `<li><a class="btn sm${PDF_SHARE(blob, filename) ? '' : ' pri'}" href="${url}" download="${esc(filename)}">⬇️ Tải file PDF về máy</a></li>` : ''}
+      <li>${url ? `<a class="btn sm${APP ? '' : ' pri'}" href="${url}" target="_blank" rel="noopener">Mở file PDF trong tab mới</a> rồi bấm nút tải xuống hoặc chia sẻ của trình duyệt.` : 'Mở file PDF chưa làm được trên trình duyệt này.'}</li>
       <li style="margin-top:8px">Lưu từng trang dạng ảnh: <b>điện thoại</b> nhấn giữ vào ảnh rồi chọn “Lưu ảnh”; <b>máy tính</b> bấm chuột phải rồi chọn “Lưu hình ảnh thành…”.</li>
     </ol>
     <div class="pdfpages">${pages.map((p, i) => `<figure><img src="${p}" alt="Trang ${i + 1} của ${esc(filename)}"><figcaption class="muted small">Trang ${i + 1}/${pages.length}</figcaption></figure>`).join('')}</div>
     <div class="row" style="margin-top:12px"><button class="btn" data-close>Đóng</button></div>`);
+  const sb = $('#pdfShare'); if (sb) sb.onclick = () => navigator.share({files: [new File([blob], filename, {type: 'application/pdf'})], title: filename}).catch(() => {});
 }
+// phones and iPads can hand the PDF straight to Zalo or Files through the share sheet (must be started by a tap, so it is a button)
+function PDF_SHARE(blob, filename) { try { return !!navigator.canShare?.({files: [new File([blob], filename, {type: 'application/pdf'})]}); } catch { return false; } }
 const fileName = (pre, who) => (pre + (who ? '-' + who : '') + '-' + new Date().toLocaleDateString('sv')).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^\w-]+/g, '-') + '.pdf';
 
 /* ---------- lesson-text practice: what was translated, and the weekly goal split between words and texts ---------- */
