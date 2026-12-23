@@ -56,7 +56,7 @@ function rebuildLook() {
 }
 rebuildLook();
 // sync state
-let DB = null, RO = false, syncNote = 'Chỉ lưu trên trình duyệt này';
+let DB = null, RO = !!window.HTT_APP, syncNote = 'Chỉ lưu trên trình duyệt này';
 const pendingW = {}, busyW = {}, partsN = {};
 function save(k) {
   const j = JSON.stringify(valOf(k));
@@ -101,19 +101,42 @@ function setSync(t) { syncNote = t; const el = $('#sync'); if (el) el.textConten
 /* the standalone app (iPad home screen): no Claude, so the teacher's lists come from content.json, exported from the claude.ai page.
    Personal data stays in this app's own storage, which iPad keeps between launches. */
 const APP = !!window.HTT_APP;
-async function initApp() {
-  RO = true; OWNER = false;
-  try { navigator.storage?.persist?.(); } catch {}
+let APP_ST = ''; // '' loading, 'ok', or what went wrong while fetching the teacher's lists
+const appHasWords = () => allHSK().length > 0 || books.some(b => b.vols.some(V => V.lessons.some(L => L.vocab?.length)));
+async function appFetch() {
+  let err = '';
+  // first the normal address, then one that skips every cache on the way (offline copy, iPad's own cache)
+  for (const [u, o] of [['content.json', {cache: 'no-cache'}], ['content.json?t=' + Date.now(), {cache: 'no-store'}]]) {
+    try {
+      const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 20000);
+      const r = await fetch(u, {...o, signal: ctl.signal}); clearTimeout(tm);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const c = await r.json(); if (!c || !Array.isArray(c.hsk1) || !Array.isArray(c.books)) throw new Error('file nội dung không đúng');
+      return c;
+    } catch (e) { err = e?.name === 'AbortError' ? 'mạng quá chậm' : (e?.message || String(e)); }
+  }
+  throw new Error(err);
+}
+async function initApp(retry) {
+  RO = true; OWNER = false; APP_ST = '';
+  try { navigator.storage?.persist?.()?.catch?.(() => {}); } catch {}
+  if (retry) softRefresh(true);
   let at = '';
   try {
-    const r = await fetch('content.json', {cache: 'no-cache'}); if (!r.ok) throw 0;
-    const c = await r.json(); at = c._at || '';
-    for (const k of KEYS) if (c[k] != null) { const j = JSON.stringify(c[k]); if (j === lastJSON[k]) continue; applyVal(k, c[k]); lastJSON[k] = j; store.set('c_' + k, j); }
-    store.set('app_at', at); fixBooks(); rebuildLook();
-  } catch { at = store.get('app_at', ''); }
+    const c = await appFetch(); at = c._at || '';
+    for (const k of KEYS) if (c[k] != null) { const j = JSON.stringify(c[k]); applyVal(k, c[k]); if (j === lastJSON[k]) continue; lastJSON[k] = j; store.set('c_' + k, j); }
+    store.set('app_at', at); APP_ST = 'ok';
+  } catch (e) { at = store.get('app_at', ''); APP_ST = appHasWords() ? 'ok' : (e?.message || 'lỗi không rõ'); }
+  try { fixBooks(); rebuildLook(); } catch {}
   setSync('Ứng dụng học từ vựng' + (at ? ` · nội dung cô cập nhật ngày ${new Date(at).toLocaleDateString('vi-VN')}` : '') + '. Tiến độ của em được lưu ngay trên máy này.');
   document.querySelectorAll('.side a[href="#tro-chuyen"]').forEach(a => a.hidden = true);
   setAcct(); appInstallHint(); softRefresh(true);
+}
+// what to show instead of "the teacher has not entered any words" while the app is still fetching them, or could not
+function noWordsHTML(def) {
+  if (!APP || appHasWords()) return def;
+  if (!APP_ST) return 'Đang tải từ vựng của cô… <span class="muted">(lần đầu mở có thể mất vài giây)</span>';
+  return `⚠️ Chưa tải được từ vựng của cô <span class="muted small">(${esc(APP_ST)})</span>. Em kiểm tra wifi hoặc mạng rồi bấm <button class="btn sm pri" data-appretry>🔄 Tải lại</button>`;
 }
 // on iPad/iPhone, the app keeps progress only when opened from its home-screen icon: say how to add it
 function appInstallHint() {
@@ -457,7 +480,7 @@ function home() {
     ${tw ? `<div class="today"><div class="stamp">日</div><div class="lbl"><span>Từ của hôm nay</span><span>${LOOK.get(tw[0]) ? 'HSK ' + LOOK.get(tw[0])[2] : ''}</span></div>
     <div class="big">${esc(tw[0])}</div><div class="py">${esc(tw[1])}</div><div class="vi">${esc(tw[2])}</div>
     <div class="row" style="justify-content:center"><button class="btn" id="tSay">🔊 Nghe</button><button class="btn" id="tStar">${starHas(wid(tw), twSc) ? '★ Đã lưu' : '☆ Lưu vào sổ tay'}</button></div></div>`
-    : `<div class="today"><div class="stamp">日</div><div class="big" style="font-size:120px">学</div><div class="py">Chưa có từ vựng</div><div class="vi">${ED() ? 'Hãy nhập từ vựng HSK hoặc giáo trình để bắt đầu.' : 'Giáo viên chưa nhập từ vựng nào.'}</div>
+    : `<div class="today"><div class="stamp">日</div><div class="big" style="font-size:120px">学</div><div class="py">Chưa có từ vựng</div><div class="vi">${ED() ? 'Hãy nhập từ vựng HSK hoặc giáo trình để bắt đầu.' : noWordsHTML('Giáo viên chưa nhập từ vựng nào.')}</div>
     ${ED() ? '<div class="row" style="justify-content:center"><a class="btn" href="#hsk">Nhập từ vựng HSK</a><a class="btn" href="#giao-trinh">Nhập giáo trình</a></div>' : ''}</div>`}</div>`;
   if (tw) {
     $('#tSay').onclick = () => speak(tw[0]);
@@ -579,7 +602,7 @@ function hsk() {
     ${E ? addFormHTML() : ''}
     <div id="tbl"></div>`);
   const draw = (q = '') => {
-    if (!list.length) { $('#tbl').innerHTML = `<p class="muted">${E ? `HSK ${lv} chưa có từ nào. Thêm từng từ ở ô phía trên hoặc bấm “Nhập hàng loạt”.` : `Giáo viên chưa nhập từ vựng HSK ${lv}.`}</p>`; return; }
+    if (!list.length) { $('#tbl').innerHTML = `<p class="muted">${E ? `HSK ${lv} chưa có từ nào. Thêm từng từ ở ô phía trên hoặc bấm “Nhập hàng loạt”.` : noWordsHTML(`Giáo viên chưa nhập từ vựng HSK ${lv}.`)}</p>`; return; }
     const nq = plain(q).replace(/ /g, '');
     const f = q ? w => w[0].includes(q) || plain(w[1]).replace(/ /g, '').includes(nq) || (w[2] || '').toLowerCase().includes(q) : null;
     $('#tbl').innerHTML = E ? editTable(list, 0, list.length, f, off) : wordTable(f ? list.filter(f) : list, w => off + list.indexOf(w) + 1);
@@ -1278,7 +1301,7 @@ function games() {
   freshCur();
   if (!cur || !cur.words?.length) { const f = sources().find(x => x.words().length >= 2); if (f) setCur(f.label, f.words(), f.sc, f.v); }
   SC = cur?.scope || 'hsk';
-  if (!cur || cur.words.length < 2) { app(`<h1>Trò chơi ôn từ vựng</h1><p class="muted">Cần ít nhất 2 từ để chơi. ${ED() ? 'Hãy nhập từ vựng ở mục HSK, Giáo trình hoặc Từ của tôi.' : 'Giáo viên chưa nhập từ vựng.'}</p>`); return; }
+  if (!cur || cur.words.length < 2) { app(`<h1>Trò chơi ôn từ vựng</h1><p class="muted">Cần ít nhất 2 từ để chơi. ${ED() ? 'Hãy nhập từ vựng ở mục HSK, Giáo trình hoặc Từ của tôi.' : noWordsHTML('Giáo viên chưa nhập từ vựng.')}</p>`); return; }
   app(`<div class="head"><div><h1>Trò chơi ôn từ vựng</h1><p class="muted" style="margin:0">Đang ôn: <b id="curL">${esc(cur.label)}</b> · ${cur.words.length} từ · tiến độ tính vào sổ tay <b>${esc(scopeName(SC))}</b></p>${dailyLine()}</div></div>
     <div class="src"><div id="src" style="flex:1 1 320px;max-width:560px"></div>
     <label class="row small">Số câu <select id="cnt">${[10, 20, 30].map(n => `<option ${n === (ui.cnt || 10) ? 'selected' : ''}>${n}</option>`).join('')}<option value="999" ${ui.cnt === 999 ? 'selected' : ''}>Tất cả</option></select></label></div>
@@ -3281,7 +3304,8 @@ function syncDialog() {
 /* ---------- start ---------- */
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
 window.addEventListener('hashchange', route);
-route(); bakRestore().catch(() => {}).finally(initSync);
+document.addEventListener('click', e => { if (e.target.closest?.('[data-appretry]')) initApp(1); });
+route(); if (APP) { initSync(); bakRestore().catch(() => {}); } else bakRestore().catch(() => {}).finally(initSync);
 /* side menu as a drawer on tablets / phones */
 (() => {
   const btn = $('#navBtn'), bg = $('#navBg'); if (!btn) return;
