@@ -1299,7 +1299,7 @@ function onKey(f) { if (keyH) document.removeEventListener('keydown', keyH); key
 
 function games() {
   freshCur();
-  if (!cur || !cur.words?.length) { const f = sources().find(x => x.words().length >= 2); if (f) setCur(f.label, f.words(), f.sc, f.v); }
+  if (!cur || !(cur.words?.length >= 2)) { const f = sources().find(x => x.words().length >= 2); if (f) setCur(f.label, f.words(), f.sc, f.v); }
   SC = cur?.scope || 'hsk';
   if (!cur || cur.words.length < 2) { app(`<h1>Trò chơi ôn từ vựng</h1><p class="muted">Cần ít nhất 2 từ để chơi. ${ED() ? 'Hãy nhập từ vựng ở mục HSK, Giáo trình hoặc Từ của tôi.' : noWordsHTML('Giáo viên chưa nhập từ vựng.')}</p>`); return; }
   app(`<div class="head"><div><h1>Trò chơi ôn từ vựng</h1><p class="muted" style="margin:0">Đang ôn: <b id="curL">${esc(cur.label)}</b> · ${cur.words.length} từ · tiến độ tính vào sổ tay <b>${esc(scopeName(SC))}</b></p>${dailyLine()}</div></div>
@@ -1335,14 +1335,15 @@ function distract(w, k = 3) {
 function result() {
   if (keyH) document.removeEventListener('keydown', keyH); keyH = null;
   const tot = G.words.length, wr = G.wrong;
-  const pct = Math.round(G.ok / tot * 100), id = G.id;
+  const pct = Math.round(G.ok / tot * 100), id = G.id, played = G.words;
   S(`<div class="res"><div class="cheer" aria-hidden="true">${pct >= 70 ? '🎉🐱🌈' : '🐱🌸'}</div><div class="score">${G.ok}/${tot}</div>${dailyLine()}<h2>${pct >= 90 ? 'Xuất sắc! 太棒了！' : pct >= 70 ? 'Làm tốt lắm! 不错！' : 'Cố lên! 加油！'}</h2>
     <div class="row" style="justify-content:center;margin:14px 0"><button class="btn pri" id="again">Chơi lại</button>${wr.length ? `<button class="btn" id="wr">Ôn lại ${wr.length} từ sai</button><button class="btn" id="sv">☆ Lưu từ sai vào sổ tay</button>` : ''}</div></div>
     ${wr.length ? '<h3>Các từ cần ôn</h3>' + wordTable(wr) : ''}`);
   bindTable($('#stage'));
   $('#again').onclick = () => startGame(id);
   if (wr.length) {
-    $('#wr').onclick = () => { setCur('Từ sai vừa ôn', wr); games(); startGame(id); };
+    // a game needs at least 2 words: one wrong word is reviewed together with a few others from the round just played
+    $('#wr').onclick = () => { const rv = wr.length >= 2 ? wr : [...wr, ...shuffle(played.filter(w => !wr.includes(w))).slice(0, 3)]; setCur('Từ sai vừa ôn', rv); games(); startGame(id); };
     $('#sv').onclick = e => { wr.forEach(w => star.add(K(wid(w)))); store.set('star', [...star]); e.target.textContent = '★ Đã lưu'; };
   }
   G = null; keyH = null;
@@ -1711,7 +1712,7 @@ function finishTest() {
   $('#again').onclick = () => { const src = sources().find(x => x.label === t.src) || srcByV(ui.tsrc); const qs = src ? buildTest(src.words(), ui.ttypes || ['hv']) : []; if (qs.length < 4) return testHome(); SC = t.scope; T = {...t, qs, i: 0, start: Date.now()}; tTimer = setInterval(tick, 1000); drawQ(); };
   $('#rPdf').onclick = () => exportPDF($('#rep'), fileName('kiem-tra', t.name));
   $('#copyR').onclick = () => copyModal('Kết quả bài kiểm tra', summary, 'Sao chép rồi gửi cho giáo viên qua Zalo, Messenger hoặc email.');
-  $('#revW') && ($('#revW').onclick = () => { setCur('Từ sai trong bài kiểm tra', wrong, t.scope); go('tro-choi'); });
+  $('#revW') && ($('#revW').onclick = () => { const rv = wrong.length >= 2 ? wrong : [...wrong, ...shuffle([...new Map(t.qs.filter(q => q.ok).map(q => [wid(q.w), q.w])).values()]).slice(0, 3)]; setCur('Từ sai trong bài kiểm tra', rv, t.scope); go('tro-choi'); });
   window.scrollTo(0, 0);
 }
 
